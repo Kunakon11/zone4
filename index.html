@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Zone4 Calculator | แลก Zen และคำนวณราคาไอเทม</title>
+  <title>Zone4 Calculator | แลก Zen ราคาไอเทม และซื้อของนอก</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
@@ -107,6 +107,7 @@
     }
 
     .modes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       background: var(--control);
       border: 1px solid var(--line);
       border-radius: .45rem;
@@ -269,6 +270,7 @@
       <div class="modes" role="group" aria-label="โหมดคำนวณ">
         <button type="button" id="tabZen" class="mode" aria-controls="sectionZen" aria-pressed="true" onclick="switchTab('zen')">แลกเงิน Zen</button>
         <button type="button" id="tabItem" class="mode" aria-controls="sectionItem" aria-pressed="false" onclick="switchTab('item')">ราคาไอเทม</button>
+        <button type="button" id="tabOutside" class="mode" aria-controls="sectionOutside" aria-pressed="false" onclick="switchTab('outside')">ซื้อของเงินนอก</button>
       </div>
 
       <section id="sectionZen" aria-labelledby="tabZen">
@@ -326,6 +328,25 @@
         <button type="button" class="copy" onclick="copyItemSummary()" id="copyBtn">คัดลอกข้อความสรุปราคาส่งลูกค้า</button>
       </section>
 
+      <section id="sectionOutside" aria-labelledby="tabOutside" hidden>
+        <div class="fields exchange-fields">
+          <div class="field">
+            <label for="outsideBudget">งบซื้อของ (บาท)</label>
+            <input type="text" id="outsideBudget" value="100" placeholder="เช่น 100" inputmode="decimal" oninput="calcOutside()" aria-describedby="outsideNote">
+          </div>
+          <div class="field">
+            <label for="outsidePrice">ราคาของต่อชิ้น (บาท)</label>
+            <input type="text" id="outsidePrice" value="0.70" placeholder="เช่น 0.70" inputmode="decimal" oninput="calcOutside()" aria-describedby="outsideNote">
+          </div>
+        </div>
+        <p class="field-note" id="outsideNote" aria-live="polite">กรอกจำนวนเงินเป็นบาท ทศนิยมได้ไม่เกิน 2 ตำแหน่ง</p>
+        <div class="summary" aria-live="polite" aria-atomic="true">
+          <p class="summary-total">ซื้อได้ <strong id="outsideQuantity">—</strong> ใบ</p>
+          <p><span class="summary-label">ใช้เงิน</span> <strong id="outsideSpent">—</strong> บาท</p>
+          <p><span class="summary-label">เงินทอน</span> <strong id="outsideChange">—</strong> บาท</p>
+        </div>
+      </section>
+
       <div class="actions">
         <button type="button" class="reset" onclick="resetAll()">ล้างค่าทั้งหมด</button>
       </div>
@@ -354,11 +375,11 @@
     }
 
     function switchTab(tab) {
-      const isZen = tab === 'zen';
-      document.getElementById('sectionZen').hidden = !isZen;
-      document.getElementById('sectionItem').hidden = isZen;
-      document.getElementById('tabZen').setAttribute('aria-pressed', isZen);
-      document.getElementById('tabItem').setAttribute('aria-pressed', !isZen);
+      for (const mode of ['Zen', 'Item', 'Outside']) {
+        const selected = mode.toLowerCase() === tab;
+        document.getElementById(`section${mode}`).hidden = !selected;
+        document.getElementById(`tab${mode}`).setAttribute('aria-pressed', selected);
+      }
     }
 
     function recalcAll() {
@@ -439,6 +460,51 @@
       setTimeout(() => btn.innerText = 'คัดลอกข้อความสรุปราคาส่งลูกค้า', 2000);
     }
 
+    function parseSatang(value) {
+      const amount = value.trim();
+      if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) return NaN;
+      const [baht, fraction = ''] = amount.split('.');
+      const satang = Number(baht + fraction.padEnd(2, '0'));
+      return Number.isSafeInteger(satang) ? satang : NaN;
+    }
+
+    function formatSatang(satang) {
+      const fraction = satang % 100;
+      const baht = (satang - fraction) / 100;
+      return `${baht.toLocaleString('th-TH')}.${String(fraction).padStart(2, '0')}`;
+    }
+
+    function calcOutside() {
+      const budgetInput = document.getElementById('outsideBudget');
+      const priceInput = document.getElementById('outsidePrice');
+      const budget = parseSatang(budgetInput.value);
+      const price = parseSatang(priceInput.value);
+      const invalidBudget = budgetInput.value.trim() !== '' && !Number.isFinite(budget);
+      const invalidPrice = priceInput.value.trim() !== '' && !(price > 0);
+      budgetInput.setAttribute('aria-invalid', invalidBudget);
+      priceInput.setAttribute('aria-invalid', invalidPrice);
+
+      let note = 'กรอกจำนวนเงินเป็นบาท ทศนิยมได้ไม่เกิน 2 ตำแหน่ง';
+      if (invalidBudget) note = 'กรอกงบตั้งแต่ 0 บาทขึ้นไป ทศนิยมได้ไม่เกิน 2 ตำแหน่ง';
+      else if (invalidPrice) note = 'กรอกราคาบัตรมากกว่า 0 บาท ทศนิยมได้ไม่เกิน 2 ตำแหน่ง';
+      const noteElement = document.getElementById('outsideNote');
+      if (noteElement.textContent !== note) noteElement.textContent = note;
+
+      let quantity = '—';
+      let spent = '—';
+      let change = '—';
+      if (Number.isFinite(budget) && price > 0) {
+        const remaining = budget % price;
+        const total = budget - remaining;
+        quantity = (total / price).toLocaleString('th-TH');
+        spent = formatSatang(total);
+        change = formatSatang(remaining);
+      }
+      document.getElementById('outsideQuantity').textContent = quantity;
+      document.getElementById('outsideSpent').textContent = spent;
+      document.getElementById('outsideChange').textContent = change;
+    }
+
     function resetAll() {
       document.getElementById('zenInput').value = '';
       document.getElementById('thbInput').value = '';
@@ -447,11 +513,15 @@
       document.getElementById('itemName').value = '';
       document.getElementById('itemPrice').value = '';
       document.getElementById('itemQty').value = '1';
+      document.getElementById('outsideBudget').value = '';
+      document.getElementById('outsidePrice').value = '';
       calcItem();
+      calcOutside();
     }
 
-    // คำนวณค่าเริ่มต้น 200k ตอนเปิดหน้าเว็บ
+    // คำนวณค่าเริ่มต้นตอนเปิดหน้าเว็บ
     calcItem();
+    calcOutside();
   </script>
 </body>
 </html>
